@@ -43,8 +43,9 @@ Une fois `runsc` disponible, installe l’agent sur ta machine :
 
 Cette commande ajoute [l’agent `sandbox-init`](assistant/agent.md) et
 [sa procédure d’initialisation](assistant/SKILL.md) à ta configuration
-OpenCode. Garde ce dépôt à son emplacement : les projets l’utilisent pour
-lancer leur sandbox.
+OpenCode. Les fichiers qu’elle gère sont mis à jour ; un fichier non géré
+au même emplacement n’est jamais écrasé. Garde ce dépôt à son emplacement :
+les projets l’utilisent pour lancer leur sandbox.
 
 ## Premier projet
 

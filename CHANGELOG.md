@@ -50,3 +50,6 @@ d’orchestration : les parcours existants sont sécurisés et testés.
 - `python3 tests/projects.py`
 - Parcours réel de l’agent `sandbox-init` sur un dépôt statique : `HTTP 200`
   vérifié, sources inchangées, commandes hors lanceur refusées.
+- Clone GitHub réel (`git clone --depth 1`) : installation de l’agent,
+  initialisation, `up --dev`, `verify` → `HTTP 200`, arrêt et suppression
+  du volume de test.

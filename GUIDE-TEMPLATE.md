@@ -11,6 +11,8 @@ tournent dans le conteneur. Pas besoin de Compose.
 
 ## Préparer l’hôte
 
+Version : `./sandbox --version`.
+
 Linux x86_64 ou ARM64, noyau ≥ 5.6, Bash, Python 3.10+, PyYAML, `iproute2`,
 Docker Engine récent avec réseau `isolated` et multi-réseau (testé sous
 29.10.1), accessible sans `sudo` et sans remappage des UID. Installer PyYAML
@@ -188,10 +190,11 @@ avec les mêmes droits qu’OpenCode.
 
 ```bash
 ./sandbox check       # vérifie le runtime déclaré, les droits et les outils
+./sandbox verify      # HTTP vers l’URL de prévisualisation
 ./sandbox shell       # Bash interactif
 ./sandbox run npm run build
-./sandbox down        # supprime le conteneur, conserve workspace/
-./sandbox build       # reconstruire après modification du Dockerfile
+./sandbox down        # arrête aussi OpenCode, conserve workspace/ et le profil
+./sandbox build       # reconstruit l’image (empreinte des sources vérifiée)
 ```
 
 ## Playwright
@@ -202,7 +205,9 @@ en marche, depuis un deuxième terminal, en mode `restricted` :
 ```bash
 ./sandbox run npm i -D -E @playwright/test@1.66.0
 ./sandbox init-test     # crée playwright.config.cjs et complète .gitignore
+./sandbox init-test apps/web   # dans un sous-dossier
 ./sandbox test          # après ajout d’au moins un fichier .spec.js
+./sandbox test --dir apps/web
 ./sandbox test -g 'accueil'
 ```
 

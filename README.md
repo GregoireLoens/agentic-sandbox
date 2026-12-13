@@ -1,5 +1,7 @@
 # Agentic Sandbox
 
+**v1.0.0** · [Notes de version](CHANGELOG.md)
+
 Fais tourner [OpenCode](https://opencode.ai/) dans un conteneur Docker isolé
 par [gVisor](https://gvisor.dev/), directement depuis ton projet.
 
@@ -64,6 +66,11 @@ Pour un monorepo, reste à la racine et précise l’application à lancer :
 opencode run --agent sandbox-init "Lance apps/web avec pnpm. Le lockfile est à la racine."
 ```
 
+Les workspaces npm, pnpm et Yarn sont détectés à partir du `package.json`
+racine. Le détecteur prévient aussi si `engines.node` n’est pas couvert par
+Node 24, ou si le script de développement est composé (`&&`, `|`, `;`) :
+dans ce cas, l’agent adapte `dev.command` plutôt que de deviner.
+
 Pour retrouver l’URL, lance `./.sandbox/sandbox status`. Par exemple :
 
 ```text
@@ -81,16 +88,30 @@ Utilise le lanceur du projet :
 
 ```bash
 ./.sandbox/sandbox up --dev       # Démarrer la sandbox et le serveur
+./.sandbox/sandbox verify         # Vérifier l’URL locale (HTTP 200 attendu)
 ./.sandbox/sandbox agent          # Ouvrir OpenCode dans la sandbox
 ./.sandbox/sandbox run npm test   # Exécuter une commande dans le projet
 ./.sandbox/sandbox shell          # Ouvrir un terminal dans /workspace
 ./.sandbox/sandbox down           # Arrêter la sandbox
 ```
 
+`verify` interroge uniquement l’URL de prévisualisation du projet et refuse
+les redirections. Il ne dépend pas d’un accès `curl` général sur l’hôte.
+
 Chaque dépôt possède son propre profil OpenCode. À la première ouverture
 dans la sandbox, utilise `/connect` et `/models` si nécessaire. Les sessions
 et les connexions sont conservées après `down`, dans un volume Docker associé
 au chemin du dépôt.
+
+Pour Playwright dans un sous-dossier du monorepo :
+
+```bash
+./.sandbox/sandbox init-test apps/web
+./.sandbox/sandbox test --dir apps/web
+```
+
+Si plusieurs configurations Playwright existent, le lanceur demande
+`PW_CONFIG_DIR=chemin` plutôt que d’en choisir une au hasard.
 
 ## Configuration
 
@@ -139,8 +160,15 @@ SB=~/code/agentic-sandbox/sandbox
   développement est publié sur `127.0.0.1`. Pour couper toutes les sorties,
   y compris vers le modèle distant, utilise `network.mode: offline`.
 - **Fichiers** : le dépôt est monté en lecture-écriture sous `/workspace`.
-  Les chemins usuels comme `.git`, `.sandbox`, `.env` et `.npmrc` sont
-  masqués s’ils existent au démarrage.
+  Les chemins sensibles usuels (`.git`, `.sandbox`, `.env`, `.npmrc`,
+  `.gitconfig`, `.ssh`, `.aws`, `.config`, etc.) sont masqués s’ils existent
+  au démarrage. Un nouveau fichier sensible détecté par `status` impose un
+  `down` puis `up` pour appliquer le masque.
+- **Agent d’initialisation** : `sandbox-init` tourne sur l’hôte, mais avec
+  des permissions OpenCode restrictives : lecture des secrets refusée,
+  édition limitée à `.sandbox`, commandes shell limitées au lanceur et aux
+  inspections Git. Ce n’est pas une frontière OS : ne lancez pas cet agent
+  sur un dépôt non fiable.
 
 > **Important** : `down` n’annule pas les modifications de l’agent. Les
 > suppressions et les écritures dans le projet sont immédiates. Garde les
@@ -155,8 +183,12 @@ SB=~/code/agentic-sandbox/sandbox
 | `No module named 'yaml'` | Installe `python3-yaml` sur Debian/Ubuntu ou `python-yaml` sur Arch. |
 | Agent `sandbox-init` introuvable | Relance `./sandbox install-agent` depuis le dépôt Agentic Sandbox, avec le même utilisateur qu’OpenCode. |
 | Le serveur ne répond pas | Consulte `./.sandbox/sandbox logs dev`. Vérifie qu’il écoute sur `0.0.0.0` au port `preview.app_port`. |
+| `verify` renvoie 404/500 | L’application démarre mais `/` répond une erreur : vérifier la route d’accueil ou adapter `preview.app_port`. |
+| `status` signale des fichiers sensibles modifiés | Un nouveau `.env` ou équivalent est apparu : `down` puis `up --dev` pour le masquer. |
+| Le YAML est invalide | `down`, `status` et `logs` restent disponibles. Corrige `.sandbox/sandbox.yaml`, puis relance. |
 | npm ou le modèle ne répond pas | Consulte `./.sandbox/sandbox logs relay`. Si tu modifies `network.allow_https`, la liste remplace les valeurs par défaut. |
 | Doute sur l’environnement | `./.sandbox/sandbox check` vérifie le runtime, le réseau et Chromium. |
+| Version installée | `./sandbox --version` (ou `./.sandbox/sandbox --version`). |
 
 ## Aller plus loin
 

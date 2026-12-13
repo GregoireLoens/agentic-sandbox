@@ -3,6 +3,8 @@ import argparse
 import json
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 
 import yaml
 import control
@@ -11,11 +13,11 @@ from engine import require
 
 HELP = """Usage : ./sandbox install-agent | init [CHEMIN] [--app DOSSIER] [--dry-run]
         ./sandbox -C DÉPÔT up [--dev] | dev | agent | status | down
-        ./sandbox create NOM | list [--json] | doctor | build
+        ./sandbox create NOM | list [--json] | doctor | build | version
         ./sandbox up [--dev] [NOM ...] | dev [NOM ...] | down [NOM ...]
-        ./sandbox [-p NOM] config|status|check|shell|run CMD...|agent ["mission"]
-        ./sandbox [-p NOM] init-test|test [ARGS...]|logs [dev|relay]|reset opencode
-        ./sandbox migrate opencode"""
+        ./sandbox [-p NOM] config|status|check|verify|shell|run CMD...|agent ["mission"]
+        ./sandbox [-p NOM] init-test [DOSSIER]|test [ARGS...]|logs [dev|relay]
+        ./sandbox [-p NOM] reset opencode | migrate opencode"""
 
 
 def display(rows):
@@ -27,10 +29,15 @@ def display(rows):
         url = row["url"] or (f"({row['port']})" if row["port"] else "—")
         print(f"{row['project']:<18} {row['sandbox']:<12} {row['server']:<15} "
               f"{row['network']:<12} {url}")
+        if row.get("config_error"):
+            print(f"{'':<18} attention : configuration invalide — {row['config_error']}")
 
 
 def main(args):
     target = repo = None
+    if args in (["--version"], ["-v"], ["version"]):
+        print((engine.root / "VERSION").read_text().strip())
+        return
     if args[:1] == ["install-agent"]:
         require(len(args) == 1, HELP)
         from bootstrap import install_agent
@@ -79,14 +86,34 @@ def main(args):
                 engine.build()
         elif action == "migrate" and args == ["opencode"]:
             with control.locked("project-default"):
-                engine.migrate(control.Project("default"))
+                engine.migrate(control.Project("default", lax=True))
         else:
             raise ValueError(HELP)
         return
-    project = control.Project(target or "default", repo=repo)
-    if action in ("shell", "init-test", "config", "check", "status"):
+    lax = action in ("status", "logs", "reset", "shell", "run", "agent", "test",
+                     "init-test", "verify")
+    project = control.Project(target or "default", repo=repo, lax=lax)
+    if action in ("shell", "config", "check", "status", "verify"):
         require(not args, HELP)
-    if action in ("agent", "run", "shell", "test", "init-test"):
+    if action == "init-test":
+        require(len(args) <= 1, "Usage : init-test [DOSSIER]")
+    if action == "verify":
+        row = project.status()
+        require(row["url"], "Serveur non prêt : lancer dev puis verify")
+        class RefuseRedirects(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *args, **kwargs):
+                raise urllib.error.HTTPError(row["url"], 302, "Redirection refusée", {}, None)
+        opener = urllib.request.build_opener(RefuseRedirects)
+        try:
+            with opener.open(row["url"], timeout=5) as response:
+                body = response.read(1_000_000)
+                print(f"HTTP {response.status} · {len(body)} octets · {row['url']}")
+                require(response.status < 400, f"HTTP {response.status}")
+        except urllib.error.HTTPError as err:
+            raise ValueError(f"HTTP {err.code} sur {row['url']} : vérifier les logs dev")
+        except urllib.error.URLError as err:
+            raise ValueError(f"Serveur injoignable sur {row['url']} : {err.reason}")
+    elif action in ("agent", "run", "shell", "test", "init-test"):
         engine.execute(project, action, args)
     elif action == "config":
         print(yaml.safe_dump(project.cfg, sort_keys=False), end="")
@@ -101,8 +128,13 @@ def main(args):
               "PID serveur :", row["pid"] or "—")
         if row["legacy"]:
             print("Ancienne instance : ./sandbox migrate opencode")
+        elif row["config_error"]:
+            print("Configuration invalide : down et logs restent disponibles ; "
+                  "corriger le YAML puis down/up")
         elif row["changed"]:
-            print("Configuration modifiée : down puis up pour ce projet")
+            print("Configuration ou fichiers sensibles modifiés : down puis up")
+        elif row["image_changed"]:
+            print("Image de base mise à jour : down puis up")
         else:
             print("Configuration à jour")
     elif action == "logs" and args in ([], ["relay"], ["dev"]):

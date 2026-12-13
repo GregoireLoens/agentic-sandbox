@@ -137,8 +137,10 @@ def exercise(project):
 with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
     os.environ.pop("PORT", None)
     install = Path(tmp)
-    for file in ("sandbox", "settings.py", "control.py", "engine.py", "dev.py", "sandbox.example.yaml"):
+    for file in ("sandbox", "settings.py", "control.py", "engine.py", "dev.py",
+                 "bootstrap.py", "sandbox.example.yaml", "VERSION", "Dockerfile", ".dockerignore"):
         shutil.copy(ROOT / file, install)
+    shutil.copytree(ROOT / "runtime", install / "runtime")
     docker("tag", name(ROOT) + ":local", name(install) + ":local")
     stack.callback(docker, "image", "rm", name(install) + ":local")
     a = Project("boutique")

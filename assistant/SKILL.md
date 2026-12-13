@@ -33,6 +33,10 @@ trouvé dans les sources sur l’hôte.
    N’ajoute que les domaines HTTPS indispensables et justifiés. Aucun secret
    dans la configuration. Ne change pas le code, les dépendances déclarées,
    les lockfiles, le Git ou les fichiers d’environnement.
+   Le détecteur gère les workspaces npm, pnpm et Yarn et prévient si
+   `engines.node` n’est pas couvert par Node 24. Un script composé (`&&`,
+   `|`, `;`) ou un serveur lié à `127.0.0.1` doit être corrigé dans
+   `dev.command` ; ne compte pas sur les arguments ajoutés automatiquement.
 5. Valide avec `SB -C . config` et `SB -C . status`. Si une instance modifiée
    est déjà en marche, ne l’arrête pas sans accord. Sinon `SB -C . up`, puis
    `SB -C . check`. Pour les dépendances manquantes, utilise uniquement
@@ -40,12 +44,17 @@ trouvé dans les sources sur l’hôte.
    --frozen-lockfile` ou `corepack yarn install --immutable` selon le projet.
    N’écrase pas une installation existante. Si l’installation requiert un
    secret ou un changement destructif, explique le blocage.
-6. Lance `SB -C . dev` si un serveur est prévu. Vérifie le statut et fais une
-   requête HTTP à l’URL locale effective depuis l’hôte, sans suivre les
-   redirections externes. En cas d’échec, lis `SB -C . logs dev` et
+6. Lance `SB -C . dev` si un serveur est prévu. Vérifie avec
+   `SB -C . verify`, qui interroge uniquement l’URL de prévisualisation et
+   refuse les redirections. En cas d’échec, lis `SB -C . logs dev` et
    `SB -C . logs relay`, corrige les seules options de sandbox nécessaires
    puis relance uniquement l’instance que tu viens de créer. Ne désactive
    jamais gVisor ou le filtrage pour contourner une erreur.
+   `SB -C . down` doit rester utilisable même si le YAML est invalide.
+   Si de nouveaux fichiers sensibles apparaissent après le démarrage,
+   `SB -C . status` le signale ; un `down` puis `up --dev` applique les
+   masques. Pour Playwright dans un sous-dossier, `SB -C . init-test apps/web`
+   puis `SB -C . test --dir apps/web`.
 7. Résume les fichiers créés, le framework et les versions, les tests réellement
    passés, les éventuels blocages et l’URL. Donne les commandes locales
    `./.sandbox/sandbox agent`, `./.sandbox/sandbox status` et

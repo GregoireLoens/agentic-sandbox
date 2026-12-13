@@ -7,6 +7,8 @@ import subprocess as sp
 import sys
 
 root = Path(__file__).resolve().parent
+source_fingerprint = "webagent.source"
+service_pattern = r'^[0-9]+ \(opencode(\.exe)?\) [^Z]'
 uid, gid = os.getuid(), os.getgid()
 user = f"{uid}:{gid}"
 installation = f"web-agent-{uid}-{hashlib.sha256((str(root)+chr(10)).encode()).hexdigest()[:12]}"
@@ -47,7 +49,20 @@ def doctor():
 
 
 def build():
-    docker("build", "-t", image, str(root))
+    docker("build", *image_labels(), "-t", image, str(root))
+
+
+def image_digest():
+    digest = hashlib.sha256()
+    for path in [root / "Dockerfile", *sorted((root / "runtime").rglob("*"))]:
+        if path.is_file() and not path.is_symlink():
+            digest.update(str(path.relative_to(root)).encode() + b"\0")
+            digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def image_labels():
+    return ["--label", f"{source_fingerprint}={image_digest()}"]
 
 
 def init_volume(p, source=None):
@@ -61,8 +76,19 @@ def init_volume(p, source=None):
 
 def stop_service(name):
     docker("exec", name, "sh", "-ec", r"""
-        active() { grep -Eq '^[0-9]+ \\(opencode.exe\\) [^Z]' /proc/[0-9]*/stat; }
-        if active; then opencode service stop || ! active; fi
+        alive() { grep -Eq '^[0-9]+ \(opencode\.exe\) [^Z]' /proc/[0-9]*/stat; }
+        alive || exit 0
+        opencode service stop >/dev/null 2>&1 || true
+        for _ in 1 2 3 4 5 6 7 8 9 10; do alive || exit 0; sleep .2; done
+        pids=$(grep -El '^[0-9]+ \(opencode\.exe\) [^Z]' /proc/[0-9]*/stat |
+            sed -E 's#/proc/([0-9]+)/stat#\1#')
+        test -n "$pids" || exit 0
+        kill -TERM $pids 2>/dev/null || true
+        for _ in 1 2 3 4 5 6 7 8 9 10; do alive || exit 0; sleep .2; done
+        kill -KILL $pids 2>/dev/null || true
+        sleep .5
+        alive && { echo "Service OpenCode toujours actif" >&2; exit 1; }
+        exit 0
     """)
 
 
@@ -75,7 +101,8 @@ def migrate(p):
     require(not info("volume", volume), f"Volume déjà présent : {volume}")
     stop_service(name)
     docker("exec", name, "sh", "-ec",
-           r'if grep -Eq "^[0-9]+ \(opencode(\\.exe)?\) [^Z]" /proc/[0-9]*/stat; then echo "Fermer OpenCode"; exit 1; fi')
+           "grep -Eq '" + service_pattern + "' /proc/[0-9]*/stat && "
+           "{ echo 'Fermer OpenCode' >&2; exit 1; } || true")
     try:
         init_volume(p, old["Id"])
         sources = [p + "/opencode" for p in (".local/share", ".local/state", ".config")
@@ -171,7 +198,8 @@ def start(p, reservation):
                    NODE_USE_ENV_PROXY="1")
     private = f"nosuid,nodev,mode=0700,uid={uid},gid={gid}"
     output("run", "-d", "--name", name, *p.labels, "--label", f"{label}={p.digest}",
-           "--label", f"webagent.port={port}", "--label", f"webagent.mode={net['mode']}",
+           "--label", f"webagent.image={image_digest()}", "--label", f"webagent.port={port}",
+           "--label", f"webagent.mode={net['mode']}",
            *secure, "--init", "--user", user, "--network", internal, "--dns=127.0.0.1",
            f"--memory={limits['memory_mib']}m", f"--memory-swap={limits['memory_mib']}m",
            f"--cpus={limits['cpus']}", f"--pids-limit={limits['pids']}", "--shm-size=512m",
@@ -217,12 +245,13 @@ def up(p, reservation):
     if p.inspect("container", p.name):
         check(p)
         return
+    # Une tentative interrompue peut laisser un relais ou des réseaux : ils
+    # appartiennent à ce projet puisque nous tenons son verrou.
+    cleanup(p)
     if not p.repo:
         (p.directory / "workspace").mkdir(exist_ok=True)
     if p.cfg["opencode"]["storage"] == "project":
         init_volume(p)
-    require(not any(info(k, v) for k, v in [("network", p.internal), ("network", p.external),
-                                            ("container", p.gateway)]), "Ressources résiduelles : down requis")
     try:
         start(p, reservation)
     except BaseException:
@@ -248,8 +277,12 @@ def execute(p, action, args):
     app = p.inspect("container", name)
     require(app and app["State"]["Running"] and label in app["Config"]["Labels"],
             "Démarrer le projet avec up (ancienne instance : ./sandbox migrate opencode)")
-    require(app["Config"]["Labels"][label] == p.digest,
-            "Configuration modifiée : down puis up")
+    if p.config_error:
+        print(f"Attention : configuration invalide ({p.config_error}). "
+              "La sandbox utilise sa configuration précédente.", file=sys.stderr)
+    else:
+        require(app["Config"]["Labels"][label] == p.digest,
+                "Configuration modifiée : down puis up")
     if action == "agent":
         args = ["opencode", *(["run", *args] if args else [])]
     elif action == "shell":
@@ -259,11 +292,22 @@ def execute(p, action, args):
         if action == "test":
             args = ["node", "/opt/sandbox/test.cjs", *args]
         else:
-            args = ["sh", "-ec", """for file in playwright.config.*; do
-                if test -e "$file"; then echo "Configuration déjà présente"; exit 1; fi
+            require(len(args) <= 1, "Usage : init-test [DOSSIER]")
+            args = ["sh", "-ec", """dir=$(cd "$1" 2>/dev/null && pwd -P) || {
+                    echo "Dossier absent : $1" >&2; exit 1; }
+                case "$dir" in /workspace|/workspace/*) ;;
+                    *) echo "Dossier hors /workspace : $1" >&2; exit 1;; esac
+                for file in "$dir"/playwright.config.*; do
+                    if test -e "$file"; then
+                        echo "Configuration déjà présente : $file" >&2; exit 1
+                    fi
                 done
-                cp -n /opt/sandbox/playwright.config.cjs .
-                printf '\\n/test-results/\\n/playwright-report/\\n' >>.gitignore"""]
+                cp /opt/sandbox/playwright.config.cjs "$dir/playwright.config.cjs"
+                touch "$dir/.gitignore"
+                for pattern in /test-results/ /playwright-report/; do
+                    grep -Fqx "$pattern" "$dir/.gitignore" ||
+                        printf '%s\\n' "$pattern" >>"$dir/.gitignore"
+                done""", "init-test", args[0] if args else "."]
     require(args, "Commande manquante")
     tty = "-it" if sys.stdin.isatty() and sys.stdout.isatty() else "-i"
     if tty == "-it":

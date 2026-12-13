@@ -4,7 +4,7 @@ Objectif : retrouver sa session après `down` puis `up`, laisser OpenCode
 installer les dépendances autorisées et vérifier l’application dans Chromium,
 sans donner au projet un accès général à Internet ou au réseau local.
 
-**Statut : v1 implémentée.** Voir le [guide](README.md) et les
+**Statut : v1.0.0 consolidée.** Voir le [guide](README.md) et les
 [valeurs par défaut](sandbox.example.yaml).
 
 ## Parcours cible
@@ -186,3 +186,24 @@ Linux x86_64, Docker 29.10.1, runtime `runsc`, Node 24.24.0, OpenCode
 - Limites : profil accessible aux processus du même UID, relais sortant IPv4
   uniquement, proxy à configurer dans les configurations Playwright existantes,
   pas de filtrage du contenu d’un tunnel HTTPS autorisé.
+
+## Consolidation 1.0.0
+
+- Arrêt OpenCode : motif `/proc` corrigé, attente puis SIGTERM/SIGKILL si
+  `opencode service stop` échoue. Le service factice est bien arrêté.
+- Configuration invalide : `down`, `status` et les diagnostics restent
+  accessibles. Testé avec un YAML volontairement cassé.
+- Reprise : nettoyage des relais et réseaux orphelins avant `up`.
+- Secrets : liste élargie et empreinte de configuration incluant les chemins
+  masqués. Un `.env.production` ajouté après le démarrage déclenche
+  « down puis up ».
+- Agent : 26 règles de permission, dont refus de lecture des `.env`, édition
+  limitée à `.sandbox`, shell limité au lanceur et à Git. Test réel avec
+  Big Pickle sur un site statique : `HTTP 200 · 34 octets`, sources intactes,
+  commandes hors lanceur refusées.
+- Initialisation : workspace npm/pnpm/Yarn, avertissement Node 24, scripts
+  composés, `--host 127.0.0.1` remplacé, Playwright en sous-dossier.
+- Image : empreinte Dockerfile + `runtime/` ; une image plus récente que le
+  conteneur est signalée par `status`.
+- Validation : `tests/integration.sh`, `tests/local.py` et `tests/projects.py`
+  passent sur l’image `runsc`, ainsi que le parcours réel de l’agent.

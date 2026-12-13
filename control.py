@@ -55,7 +55,7 @@ def create(key):
 
 
 class Project:
-    def __init__(self, key, *, use_port=True, repo=None):
+    def __init__(self, key, *, use_port=True, repo=None, lax=False):
         validate_key(key)
         directory = root
         self.repo = None
@@ -77,8 +77,22 @@ class Project:
                 f"{key} : workspace invalide")
         require(not state.is_symlink(), "Lien symbolique d’état interdit")
         self.key, self.directory = key, directory
-        self.cfg = load_config(directory, use_port=use_port)
-        self.digest = hashlib.sha256(json.dumps(self.cfg, sort_keys=True).encode()).hexdigest()
+        self.config_error = None
+        try:
+            self.cfg = load_config(directory, use_port=use_port)
+        except (ValueError, OSError, yaml.YAMLError) as err:
+            if not lax:
+                raise
+            self.config_error = str(err)
+            self.cfg = yaml.safe_load((root / "sandbox.example.yaml").read_text())
+            self.cfg.update(version=2, preview={"host_port": "auto", "app_port": 3000},
+                            dev={"ready_timeout_seconds": 30})
+        self.masked = []
+        if self.repo:
+            from bootstrap import masked_entries
+            self.masked = [str(p.relative_to(self.repo)) for p in masked_entries(self.repo)]
+        self.digest = hashlib.sha256(json.dumps(
+            {"config": self.cfg, "masked": self.masked}, sort_keys=True).encode()).hexdigest()
         suffix = "" if key == "default" else "-p-" + hashlib.sha256(key.encode()).hexdigest()[:16]
         if self.repo:
             suffix = "-" + key
@@ -191,7 +205,9 @@ except OSError:
             "storage": ("project" if any(m.get("Name") == self.volume for m in app["Mounts"])
                         else "ephemeral") if app else self.cfg["opencode"]["storage"],
             "volume": self.volume, "changed": bool(app and labels.get(engine.label) != self.digest),
+            "image_changed": bool(app and labels.get("webagent.image") != engine.image_digest()),
             "legacy": bool(app and engine.label not in labels),
+            "config_error": self.config_error,
         }
 
 
@@ -250,8 +266,8 @@ class Reservation:
 def ensure_image():
     with locked("image"):
         current = info("image", engine.image)
-        if not current or not any(e.startswith("PLAYWRIGHT_BROWSERS_PATH=")
-                                  for e in current["Config"]["Env"]):
+        labels = (current or {}).get("Config", {}).get("Labels") or {}
+        if labels.get(engine.source_fingerprint) != engine.image_digest():
             engine.build()
 
 
@@ -261,7 +277,7 @@ def batch(action, keys, *, dev=False, repo=None):
     require(keys and len(set(keys)) == len(keys), "Liste de projets vide ou dupliquée")
     require(len(keys) == 1 or "PORT" not in os.environ, "PORT est réservé à une cible unique")
     require(repo is None or keys == ["default"], "Une seule cible locale est autorisée")
-    targets = [Project(k, repo=repo) for k in keys]
+    targets = [Project(k, repo=repo, lax=action == "down") for k in keys]
     keys = [p.key for p in targets]
     if action == "dev" or dev:
         for p in targets:

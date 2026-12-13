@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
-cp -r Dockerfile .dockerignore runtime sandbox settings.py engine.py control.py dev.py sandbox.example.yaml "$tmp"
+cp -r Dockerfile .dockerignore runtime sandbox settings.py engine.py control.py dev.py bootstrap.py sandbox.example.yaml VERSION "$tmp"
 cd "$tmp"
 export PORT=39148
 name="web-agent-$(id -u)-$(pwd -P | sha256sum | cut -c1-12)"

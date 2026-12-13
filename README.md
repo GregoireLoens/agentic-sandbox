@@ -1,197 +1,165 @@
-# Une sandbox de développement par dépôt avec OpenCode
+# Agentic Sandbox
 
-L’agent `sandbox-init` prépare ton projet **là où il se trouve**. Il inspecte
-les fichiers du dépôt, adapte la configuration, démarre Docker avec gVisor et
-vérifie que l’application répond. Tu gardes ton éditeur et ton dépôt Git sur
-l’hôte. Pas besoin de copier le projet ou de lancer un orchestrateur.
+Fais tourner [OpenCode](https://opencode.ai/) dans un conteneur Docker isolé
+par [gVisor](https://gvisor.dev/), directement depuis ton projet.
 
-**L’agent est déjà installé ?** Depuis la racine du projet, lance :
+Tu gardes ton éditeur et Git sur ta machine. L’agent installe les dépendances,
+lance le serveur de développement et exécute les tests dans la sandbox.
+Vous travaillez sur les mêmes fichiers : tu peux suivre ses modifications
+avec `git diff` et ouvrir l’application dans ton navigateur.
 
 ```bash
-opencode run --agent sandbox-init "Prépare la sandbox de ce projet, démarre le serveur de dev et vérifie son URL."
+# À la racine d’un projet, après installation
+opencode run --agent sandbox-init "Prépare la sandbox et lance l’application."
+
+# Une fois la sandbox prête
+./.sandbox/sandbox agent "Reproduis le bug du menu mobile et ajoute un test de régression."
 ```
 
-Il y a deux étapes distinctes : `sandbox-init` s’exécute **sur l’hôte** pour
-préparer Docker ; `./.sandbox/sandbox agent` ouvre ensuite OpenCode **dans
-la sandbox** pour travailler sur le code.
+## Installation
 
-## 1. Préparer la machine une seule fois
-
-Conserve ce répertoire `agentic-sandbox` à un emplacement stable, **en dehors**
-des applications à préparer. Les lanceurs locaux pointent vers cette installation.
-
-Prérequis : Linux x86_64 ou ARM64, Python 3.10+, PyYAML, `iproute2`, Bash,
-Docker Engine récent accessible sans `sudo` et [OpenCode 2](https://opencode.ai/docs/)
-avec un modèle utilisable sur l’hôte. Docker Compose n’est pas nécessaire.
+Il te faut Linux (x86_64 ou ARM64), Docker Engine accessible sans `sudo`,
+[OpenCode 2](https://opencode.ai/docs/) avec un modèle configuré, Python 3.10+,
+PyYAML, Bash et `iproute2`.
 
 ```bash
-cd /chemin/vers/agentic-sandbox
-opencode --version
-docker info
-python3 -c 'import yaml'
+git clone git@github.com:GregoireLoens/agentic-sandbox.git
+cd agentic-sandbox
 ./sandbox doctor
 ```
 
-- Si Python ne trouve pas `yaml` : `sudo apt install python3-yaml` sous
-  Debian/Ubuntu ou `sudo pacman -S python-yaml` sous Arch.
-- Si Docker fonctionne mais que `runsc` manque, lance `bash install-gvisor.sh`
-  puis `./sandbox doctor`. Le script utilise `sudo` pour installer gVisor,
-  l’enregistrer et recharger Docker. Voir aussi
-  [l’installation officielle](https://gvisor.dev/docs/user_guide/install/).
-- Si OpenCode n’a pas encore de modèle, ouvre `opencode`, puis utilise
-  `/connect` et `/models`.
+Si `doctor` indique que le runtime `runsc` manque, suis
+[le guide de gVisor](https://gvisor.dev/docs/user_guide/install/) ou lance
+`bash install-gvisor.sh` sur une machine avec systemd. Le script utilise
+`sudo` pour installer gVisor et recharger Docker.
 
-Une fois `Docker : runsc déclaré` affiché, installe l’agent :
+Une fois `runsc` disponible, installe l’agent sur ta machine :
 
 ```bash
 ./sandbox install-agent
 ```
 
-Cette commande installe le [profil de l’agent](assistant/agent.md) et
-sa [procédure d’initialisation](assistant/SKILL.md) dans la configuration
-utilisateur OpenCode. Elle affiche les chemins et refuse d’écraser des
-fichiers différents. Par défaut :
+Cette commande ajoute [l’agent `sandbox-init`](assistant/agent.md) et
+[sa procédure d’initialisation](assistant/SKILL.md) à ta configuration
+OpenCode. Garde ce dépôt à son emplacement : les projets l’utilisent pour
+lancer leur sandbox.
+
+## Premier projet
+
+Depuis un terminal **sur ta machine**, place-toi dans le dépôt de l’application :
+
+```bash
+cd ~/code/mon-app
+opencode run --agent sandbox-init "Prépare la sandbox, démarre le serveur et vérifie que la page répond."
+```
+
+`sandbox-init` examine les scripts et les fichiers de verrouillage du projet,
+prépare `.sandbox/sandbox.yaml` et lance les commandes de développement dans
+le conteneur. Le premier démarrage construit l’image avec Node.js 24,
+Corepack, Python 3, OpenCode et Chromium.
+
+Pour un monorepo, reste à la racine et précise l’application à lancer :
+
+```bash
+opencode run --agent sandbox-init "Lance apps/web avec pnpm. Le lockfile est à la racine."
+```
+
+Pour retrouver l’URL, lance `./.sandbox/sandbox status`. Par exemple :
 
 ```text
-~/.config/opencode/agents/sandbox-init.md
-~/.config/opencode/skills/sandbox-init/SKILL.md
+PROJET                  SANDBOX      SERVEUR         RÉSEAU       URL
+local-4b66d0…           active       prêt            restricted   http://127.0.0.1:3001
 ```
 
-## 2. Initialiser un projet avec l’agent
+Ouvre l’URL affichée. Le port est choisi automatiquement entre 3000 et 3999,
+donc plusieurs projets peuvent tourner en même temps.
 
-**Change de dossier** : les commandes suivantes se lancent à la racine de
-ton application, dans un terminal de l’hôte.
+## Au quotidien
+
+Une fois le projet configuré, tu n’as plus besoin de relancer `sandbox-init`.
+Utilise le lanceur du projet :
 
 ```bash
-cd /chemin/vers/mon-projet
-opencode run --agent sandbox-init "Inspecte ce dépôt et prépare sa sandbox. Utilise le gestionnaire de paquets du projet, démarre le serveur et donne-moi l’URL vérifiée."
+./.sandbox/sandbox up --dev       # Démarrer la sandbox et le serveur
+./.sandbox/sandbox agent          # Ouvrir OpenCode dans la sandbox
+./.sandbox/sandbox run npm test   # Exécuter une commande dans le projet
+./.sandbox/sandbox shell          # Ouvrir un terminal dans /workspace
+./.sandbox/sandbox down           # Arrêter la sandbox
 ```
 
-Tu peux aussi ouvrir `opencode`, sélectionner l’agent `sandbox-init` et lui
-donner la même consigne. Si OpenCode demande une autorisation, vérifie que la
-commande utilise le lanceur de ton installation `agentic-sandbox`.
+Chaque dépôt possède son propre profil OpenCode. À la première ouverture
+dans la sandbox, utilise `/connect` et `/models` si nécessaire. Les sessions
+et les connexions sont conservées après `down`, dans un volume Docker associé
+au chemin du dépôt.
 
-**Monorepo :** indique précisément l’application à démarrer, en restant à
-la racine pour conserver l’accès aux dépendances partagées :
+## Configuration
+
+Voici un exemple de `.sandbox/sandbox.yaml` pour Vite :
+
+```yaml
+version: 2
+preview:
+  host_port: auto
+  app_port: 5173
+dev:
+  command: [npm, run, dev, "--", "--host", "0.0.0.0", "--port", "5173", "--strictPort"]
+```
+
+Tu peux versionner ce fichier. Le lanceur `.sandbox/sandbox` est propre à
+chaque machine et ignoré par Git. Après un clone, `sandbox-init` le recrée
+en conservant la configuration existante.
+
+Après une modification, vérifie les valeurs avec `./.sandbox/sandbox config`,
+puis relance `down` et `up --dev`. Pour une bibliothèque ou un projet sans
+serveur, omets le bloc `dev` et utilise simplement `./.sandbox/sandbox up`.
+
+<details>
+<summary>Prévisualiser la configuration ou initialiser un projet sans agent</summary>
+
+Depuis le dépôt de l’application, indique le chemin de ton installation :
 
 ```bash
-opencode run --agent sandbox-init "Prépare la sandbox pour apps/web. Le lockfile pnpm est à la racine. Vérifie que le frontend répond."
-```
-
-L’agent examine les scripts, les versions et les fichiers de verrouillage.
-Il prépare `.sandbox/sandbox.yaml`, vérifie l’isolation, installe les
-dépendances manquantes **dans le conteneur** si le projet le permet, puis
-teste le serveur. Le premier lancement construit l’image Docker et télécharge
-Chromium. Si une dépendance privée, un service ou un runtime manque, l’agent
-doit préciser ce qui bloque.
-
-Le détecteur reconnaît npm, pnpm et Yarn, les scripts `dev`, `start` et
-`serve`, ainsi que les commandes courantes de Vite, Next.js, Astro, Nuxt,
-Angular et les sites HTML statiques. L’image fournit Node 24, Corepack et
-Python 3. Pour une autre pile, demande à l’agent de vérifier sa compatibilité.
-
-## 3. Vérifier le résultat
-
-Depuis le même dépôt :
-
-```bash
-./.sandbox/sandbox status    # état, port réel et profil OpenCode
-./.sandbox/sandbox check     # gVisor, réseau, Node, OpenCode et Chromium
-```
-
-Exemple de sortie pour une application web :
-
-```text
-PROJET                  SANDBOX  SERVEUR  RÉSEAU      URL
-local-…                 active   prêt     restricted  http://127.0.0.1:3001
-```
-
-Ouvre **l’URL affichée**, pas forcément le port indiqué par le framework.
-Le port hôte est choisi entre 3000 et 3999. Pour un dépôt sans serveur,
-`non configuré` est normal : tu peux déjà ouvrir l’agent de développement.
-
-## 4. Travailler dans la sandbox
-
-```bash
-./.sandbox/sandbox agent        # interface interactive OpenCode
-./.sandbox/sandbox shell        # shell dans /workspace
-./.sandbox/sandbox run npm test # exemple si le projet utilise npm
-```
-
-Pour une mission ponctuelle :
-
-```bash
-./.sandbox/sandbox agent "Analyse le frontend, corrige le bug de navigation et lance les tests."
-```
-
-Le profil OpenCode de l’hôte n’est pas importé. Au premier lancement dans
-la sandbox, utilise `/connect` et `/models` si nécessaire. Les conversations
-et connexions sont conservées dans un volume propre au dépôt. Le déplacer
-change l’identité du volume.
-
-```bash
-./.sandbox/sandbox down       # arrêter en conservant les sources et le profil
-./.sandbox/sandbox up --dev   # reprendre avec le serveur configuré
-./.sandbox/sandbox agent      # retrouver OpenCode
-```
-
-Sans serveur configuré, utilise `./.sandbox/sandbox up` à la place de `up --dev`.
-Pour un deuxième projet, recommence à l’étape 2 dans son propre répertoire.
-
-## Ce qui est créé ou partagé
-
-```text
-mon-projet/
-├── .sandbox/
-│   ├── sandbox.yaml   # configuration du projet, partageable sans secrets
-│   ├── sandbox        # lanceur local lié à cette machine
-│   └── .gitignore     # exclut le lanceur de Git
-└── …                  # sources existantes
-```
-
-Tu peux versionner `.sandbox/sandbox.yaml` et `.sandbox/.gitignore`.
-Après un clone, relance l’agent pour créer le lanceur local. L’initialiseur
-conserve la configuration existante. Pour examiner les valeurs effectives :
-`./.sandbox/sandbox config`.
-
-Le dépôt est monté en **lecture-écriture** sous `/workspace` : les modifications
-et suppressions sont visibles immédiatement sur l’hôte. Utilise Git depuis
-l’hôte pour les relire. Les chemins usuels déjà présents au démarrage comme
-`.git`, `.sandbox`, `.env`, `.env.local` et `.npmrc` sont masqués dans le
-conteneur. Ce masquage n’est pas exhaustif : les fichiers ajoutés ensuite,
-les noms personnalisés et le contenu de `node_modules`, `.venv` et `vendor`
-ne sont pas filtrés. Garde tes secrets hors du dépôt. Les processus du
-projet ont les mêmes droits que l’agent dans la sandbox.
-
-## Dépannage
-
-| Symptôme | Action |
-|---|---|
-| OpenCode ne trouve pas `sandbox-init` | Relance `./sandbox install-agent` depuis `agentic-sandbox` avec le même utilisateur, puis ouvre OpenCode sur l’hôte. |
-| `./.sandbox/sandbox` est absent | Vérifie que tu es à la racine du bon dépôt et relance l’étape 2. |
-| Le serveur ne démarre pas | Lance `./.sandbox/sandbox logs dev`. Vérifie que `dev.command` écoute sur `0.0.0.0` au port `preview.app_port`. |
-| Le fournisseur IA ou npm ne répond pas | Consulte `./.sandbox/sandbox logs relay`. Ajoute uniquement les domaines HTTPS indispensables dans `network.allow_https` ; la liste remplace les valeurs par défaut. |
-| La configuration a changé | Lance `./.sandbox/sandbox down` puis `./.sandbox/sandbox up --dev`. |
-| `PORT` impose un mauvais port | Lance `unset PORT` avant de redémarrer. |
-
-### Voir la proposition sans écrire de fichiers
-
-Depuis le dépôt applicatif, avec le chemin du lanceur installé :
-
-```bash
-SB=/chemin/vers/agentic-sandbox/sandbox
-"$SB" init . --dry-run              # ajouter --app apps/web pour un monorepo
-```
-
-Pour initialiser manuellement si le modèle n’est pas disponible :
-
-```bash
-"$SB" init .
+SB=~/code/agentic-sandbox/sandbox
+"$SB" init . --dry-run  # Afficher le YAML sans écrire de fichiers
+"$SB" init .            # Pour un monorepo : "$SB" init . --app apps/web
 "$SB" -C . up
-# Installer les dépendances selon le projet, par exemple pour package-lock.json :
-"$SB" -C . run npm ci
+"$SB" -C . run npm ci   # Pour un projet avec package-lock.json
 "$SB" -C . dev
 ```
 
-**Références :** [valeurs par défaut](sandbox.example.yaml) ·
-[test Vite et pnpm](tests/local.py) · [guide du template et des projets nommés](GUIDE-TEMPLATE.md).
+</details>
+
+## Ce que la sandbox isole
+
+- **Système** : gVisor est obligatoire. Le conteneur tourne sans privilèges,
+  avec une racine en lecture seule, sans socket Docker ni dossier personnel
+  de l’hôte. Par défaut : 2 CPU, 4 Gio de mémoire et 512 processus.
+- **Réseau** : les sorties passent par un proxy qui autorise uniquement
+  les [domaines HTTPS configurés](sandbox.example.yaml). Le serveur de
+  développement est publié sur `127.0.0.1`. Pour couper toutes les sorties,
+  y compris vers le modèle distant, utilise `network.mode: offline`.
+- **Fichiers** : le dépôt est monté en lecture-écriture sous `/workspace`.
+  Les chemins usuels comme `.git`, `.sandbox`, `.env` et `.npmrc` sont
+  masqués s’ils existent au démarrage.
+
+> **Important** : `down` n’annule pas les modifications de l’agent. Les
+> suppressions et les écritures dans le projet sont immédiates. Garde les
+> secrets hors du dépôt : le masquage ne couvre pas tous les noms de fichiers
+> ni les fichiers créés après le démarrage. Les processus du projet ont les
+> mêmes droits que l’agent sur son profil OpenCode.
+
+## Dépannage
+
+| Problème | À vérifier |
+| --- | --- |
+| `No module named 'yaml'` | Installe `python3-yaml` sur Debian/Ubuntu ou `python-yaml` sur Arch. |
+| Agent `sandbox-init` introuvable | Relance `./sandbox install-agent` depuis le dépôt Agentic Sandbox, avec le même utilisateur qu’OpenCode. |
+| Le serveur ne répond pas | Consulte `./.sandbox/sandbox logs dev`. Vérifie qu’il écoute sur `0.0.0.0` au port `preview.app_port`. |
+| npm ou le modèle ne répond pas | Consulte `./.sandbox/sandbox logs relay`. Si tu modifies `network.allow_https`, la liste remplace les valeurs par défaut. |
+| Doute sur l’environnement | `./.sandbox/sandbox check` vérifie le runtime, le réseau et Chromium. |
+
+## Aller plus loin
+
+- [Guide du template, Playwright et projets nommés](GUIDE-TEMPLATE.md)
+- [Configuration par défaut](sandbox.example.yaml)
+- [Test d’intégration sur un monorepo Vite + pnpm](tests/local.py) — `python3 tests/local.py`

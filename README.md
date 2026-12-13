@@ -196,3 +196,5 @@ SB=~/code/agentic-sandbox/sandbox
 - [Guide du template, Playwright et projets nommés](GUIDE-TEMPLATE.md)
 - [Configuration par défaut](sandbox.example.yaml)
 - [Test d’intégration sur un monorepo Vite + pnpm](tests/local.py) — `python3 tests/local.py`
+- [Spécification 1.0.1 — sécurité et robustesse](SPEC-1.0.1.md)
+- [Spécification 1.0.2 — compatibilité et validation](SPEC-1.0.2.md)

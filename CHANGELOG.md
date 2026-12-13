@@ -53,3 +53,14 @@ d’orchestration : les parcours existants sont sécurisés et testés.
 - Clone GitHub réel (`git clone --depth 1`) : installation de l’agent,
   initialisation, `up --dev`, `verify` → `HTTP 200`, arrêt et suppression
   du volume de test.
+
+## Suites planifiées
+
+Les points restants de la revue sont spécifiés, sans être encore implémentés :
+
+- [1.0.1 — sécurité et robustesse](SPEC-1.0.1.md) : arrêt garanti avec
+  configuration absente ou illisible, masques non contournables, permissions
+  de l’agent, installation sans écrasement, reprise après interruption.
+- [1.0.2 — compatibilité et validation](SPEC-1.0.2.md) : version Node exacte,
+  commandes de développement sans doublons, workspaces npm/pnpm/Yarn,
+  cohérence CLI et documentation, hygiène Docker, matrice Next.js/Astro.

@@ -4,8 +4,9 @@ Objectif : retrouver sa session après `down` puis `up`, laisser OpenCode
 installer les dépendances autorisées et vérifier l’application dans Chromium,
 sans donner au projet un accès général à Internet ou au réseau local.
 
-**Statut : v1.0.0 consolidée.** Voir le [guide](README.md) et les
-[valeurs par défaut](sandbox.example.yaml).
+**Statut : v1.0.0 publiée.** Voir le [guide](README.md) et les
+[valeurs par défaut](sandbox.example.yaml). Les corrections restantes sont
+spécifiées dans [1.0.1](SPEC-1.0.1.md) et [1.0.2](SPEC-1.0.2.md).
 
 ## Parcours cible
 

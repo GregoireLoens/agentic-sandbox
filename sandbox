@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import subprocess
+import sys
+
+import yaml
+import control
+import engine
+from engine import require
+
+HELP = """Usage : ./sandbox install-agent | init [CHEMIN] [--app DOSSIER] [--dry-run]
+        ./sandbox -C DÉPÔT up [--dev] | dev | agent | status | down
+        ./sandbox create NOM | list [--json] | doctor | build
+        ./sandbox up [--dev] [NOM ...] | dev [NOM ...] | down [NOM ...]
+        ./sandbox [-p NOM] config|status|check|shell|run CMD...|agent ["mission"]
+        ./sandbox [-p NOM] init-test|test [ARGS...]|logs [dev|relay]|reset opencode
+        ./sandbox migrate opencode"""
+
+
+def display(rows):
+    print(f"{'PROJET':<18} {'SANDBOX':<12} {'SERVEUR':<15} {'RÉSEAU':<12} URL / DERNIER PORT")
+    for row in rows:
+        if "error" in row:
+            print(f"{row['project']:<18} erreur : {row['error']}")
+            continue
+        url = row["url"] or (f"({row['port']})" if row["port"] else "—")
+        print(f"{row['project']:<18} {row['sandbox']:<12} {row['server']:<15} "
+              f"{row['network']:<12} {url}")
+
+
+def main(args):
+    target = repo = None
+    if args[:1] == ["install-agent"]:
+        require(len(args) == 1, HELP)
+        from bootstrap import install_agent
+        return install_agent()
+    if args[:1] == ["init"]:
+        from bootstrap import initialize
+        parser = argparse.ArgumentParser(prog="sandbox init")
+        parser.add_argument("path", nargs="?", default=".")
+        parser.add_argument("--app", default=".")
+        parser.add_argument("--dry-run", action="store_true")
+        return initialize(**vars(parser.parse_args(args[1:])))
+    if args[:1] == ["-C"]:
+        from bootstrap import repository
+        require(len(args) >= 3, HELP)
+        repo, args = repository(args[1]), args[2:]
+    elif args[:1] == ["-p"]:
+        require(len(args) >= 3, HELP)
+        target, args = args[1], args[2:]
+        control.validate_key(target)
+    if not args or args[0] in ("help", "--help", "-h"):
+        print(HELP)
+        return
+    action, *args = args
+    if action in ("up", "dev", "down"):
+        dev = action == "up" and args[:1] == ["--dev"]
+        if dev:
+            args.pop(0)
+        require(not ((target or repo) and args), "Ne pas mélanger cible et liste de noms")
+        rows = control.batch(action, args or [target or "default"], dev=dev, repo=repo)
+        display(rows)
+        return int(any("error" in row for row in rows))
+    if action in ("create", "list", "build", "doctor", "migrate"):
+        require(not target and not repo, f"{action} ne prend pas de cible")
+        if action == "create" and len(args) == 1:
+            print("Projet créé :", control.create(args[0]))
+        elif action == "list" and args in ([], ["--json"]):
+            rows = control.list_projects()
+            if args:
+                print(json.dumps(rows, ensure_ascii=False))
+            else:
+                display(rows)
+        elif action == "doctor" and not args:
+            engine.doctor()
+        elif action == "build" and not args:
+            with control.locked("image"):
+                engine.build()
+        elif action == "migrate" and args == ["opencode"]:
+            with control.locked("project-default"):
+                engine.migrate(control.Project("default"))
+        else:
+            raise ValueError(HELP)
+        return
+    project = control.Project(target or "default", repo=repo)
+    if action in ("shell", "init-test", "config", "check", "status"):
+        require(not args, HELP)
+    if action in ("agent", "run", "shell", "test", "init-test"):
+        engine.execute(project, action, args)
+    elif action == "config":
+        print(yaml.safe_dump(project.cfg, sort_keys=False), end="")
+    elif action == "check":
+        engine.check(project)
+    elif action == "status":
+        row = project.status()
+        display([row])
+        print("Volume projet :", row["volume"],
+              "(présent)" if project.inspect("volume", project.volume) else "(absent)")
+        print("Stockage :", row["storage"], "Runtime :", row["runtime"] or "—",
+              "PID serveur :", row["pid"] or "—")
+        if row["legacy"]:
+            print("Ancienne instance : ./sandbox migrate opencode")
+        elif row["changed"]:
+            print("Configuration modifiée : down puis up pour ce projet")
+        else:
+            print("Configuration à jour")
+    elif action == "logs" and args in ([], ["relay"], ["dev"]):
+        if args == ["dev"]:
+            require(project.inspect("container", project.name), "Sandbox arrêtée")
+            engine.docker("exec", project.name, "cat", "/tmp/sandbox-server.log")
+        else:
+            require(project.inspect("container", project.gateway), "Relais arrêté")
+            engine.docker("logs", project.gateway)
+    elif action == "reset" and args == ["opencode"]:
+        with control.locked("project-" + project.lock_id):
+            require(not project.inspect("container", project.name), "Arrêter la sandbox avant reset")
+            require(project.inspect("volume", project.volume), "Aucun volume")
+            require(input(f"{project.key} — confirmer en saisissant {project.volume} : ")
+                    == project.volume, "Annulé")
+            engine.docker("volume", "rm", project.volume)
+    else:
+        raise ValueError(HELP)
+
+
+try:
+    sys.exit(main(sys.argv[1:]))
+except subprocess.CalledProcessError as err:
+    sys.exit(err.returncode)
+except (ValueError, OSError, yaml.YAMLError, EOFError) as err:
+    sys.exit(str(err))

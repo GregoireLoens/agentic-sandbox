@@ -1,0 +1,23 @@
+# Valeurs par défaut. Personnaliser uniquement dans sandbox.yaml.
+version: 1
+opencode:
+  storage: project
+network:
+  mode: restricted
+  # Liste complète, à adapter au fournisseur choisi.
+  allow_https:
+    - registry.npmjs.org
+    - opencode.ai
+    - models.opencode.ai
+    - models.dev
+preview:
+  host_port: 3000
+  app_port: 3000
+playwright:
+  enabled: true
+  base_url: http://127.0.0.1:3000
+  workers: 1
+resources:
+  cpus: 2
+  memory_mib: 4096
+  pids: 512

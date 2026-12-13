@@ -1,0 +1,6 @@
+/workspace/
+.env*
+/sandbox.yaml
+__pycache__/
+/projects/
+/.sandbox-state/
